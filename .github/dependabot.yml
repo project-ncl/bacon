@@ -11,12 +11,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
-      # Exclude our own repos from cooldown
-      # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown-
+      # Exclude our own repos from cooldown (match org.group:xyz and org.group.subgroup:xyz)
       exclude:
         - "org.jboss.da:*"
-        - "org.jboss.pnc*:*"        # match org.jboss.pnc:xyz and org.jboss.pnc.group:xyz
-        - "org.commonjava*:*"       # match org.commonjava:xyz and org.commonjava.group:xyz
+        - "org.jboss.pnc*:*"
+        - "org.commonjava*:*"
     ignore:
       # NOTE: for Maven, Dependabot treats "versions" entries as Maven version requirements, so
       # a pattern like "6.x" is the literal version "6.x" and matches nothing. Use Maven range
@@ -28,15 +27,15 @@ updates:
       # The safe ceiling is 6.2.x (latest: 6.2.6.Final).
       # Remove this exclusion when the project is upgraded/migrated to EAP 8 / Jakarta EE 10.
       - dependency-name: "org.hibernate.validator:hibernate-validator"
-        versions: [ "[7,)" ]
+        versions: ["[7,)"]
       - dependency-name: "org.hibernate:hibernate-validator"
-        versions: [ "[7,)" ]
+        versions: ["[7,)"]
       # jaxb-runtime 3.0+ switched from javax.xml.bind to jakarta.xml.bind. licenses-generator
       # and pig still use javax.xml.bind (11 files), so 3.x and 4.x have no provider for them.
       # The safe ceiling is 2.3.x (latest: 2.3.9).
       # Remove this exclusion when the code migrates to jakarta.xml.bind.
       - dependency-name: "org.glassfish.jaxb:jaxb-runtime"
-        versions: [ "[3,)" ]
+        versions: ["[3,)"]
       # RESTEasy 4.x and later (and MicroProfile REST Client 3.x and later) moved from javax.*
       # to jakarta.*, which is binary-incompatible with Bacon and the PNC REST client
       # (rest-client, dto), both still built on javax.ws.rs and RESTEasy 3.15.x.
@@ -45,9 +44,19 @@ updates:
       # The safe ceiling is RESTEasy 3.15.x and MicroProfile REST Client 2.x.
       # Remove these exclusions when Bacon and the PNC client move to jakarta.ws.rs.
       - dependency-name: "org.jboss.resteasy:*"
-        update-types: [ "version-update:semver-major" ]
+        update-types: ["version-update:semver-major"]
       - dependency-name: "org.eclipse.microprofile.rest.client:microprofile-rest-client-api"
-        update-types: [ "version-update:semver-major" ]
+        update-types: ["version-update:semver-major"]
+      # Stay on Quarkus 3.x until we migrate to 4.x. Minor/patch updates still flow.
+      # Both groupIds and BOM + plugin are listed because repos use different combinations.
+      - dependency-name: "io.quarkus.platform:quarkus-bom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "io.quarkus.platform:quarkus-maven-plugin"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "io.quarkus:quarkus-bom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "io.quarkus:quarkus-maven-plugin"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions" # Also update Github actions
     directory: "/"
     schedule:
@@ -55,8 +64,13 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+      # Exclude our own shared actions repo from cooldown
       exclude:
         - "project-ncl/shared-github-actions/*"
+    groups:
+      shared-github-actions:
+        patterns:
+          - "project-ncl/shared-github-actions/*"
   - package-ecosystem: "github-actions" # Also update Github actions
     directory: "/"
     target-branch: "v3.5.x"
@@ -65,5 +79,10 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+      # Exclude our own shared actions repo from cooldown
       exclude:
         - "project-ncl/shared-github-actions/*"
+    groups:
+      shared-github-actions:
+        patterns:
+          - "project-ncl/shared-github-actions/*"
