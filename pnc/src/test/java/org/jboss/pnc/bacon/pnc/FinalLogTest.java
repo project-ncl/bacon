@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Test;
 
 import com.sun.net.httpserver.HttpServer;
 
-class AlignmentLogTest {
+class FinalLogTest {
 
     private HttpServer pnc;
     private HttpServer bifrost;
@@ -56,6 +56,14 @@ class AlignmentLogTest {
                 exchange.getResponseHeaders()
                         .add("Location", "https://bifrost.unreachable.invalid/final-log/B1/alignment-log");
                 exchange.sendResponseHeaders(307, -1);
+            } else if (path.equals("/pnc-rest/v2/builds/B1/logs/build")) {
+                exchange.getResponseHeaders()
+                        .add("Location", "https://bifrost.unreachable.invalid/final-log/B1/build-log");
+                exchange.sendResponseHeaders(307, -1);
+            } else if (path.equals("/pnc-rest/v2/builds/B3/logs/build")) {
+                exchange.getResponseHeaders()
+                        .add("Location", "https://bifrost.unreachable.invalid/final-log/B3/build-log");
+                exchange.sendResponseHeaders(307, -1);
             } else {
                 exchange.sendResponseHeaders(404, -1);
             }
@@ -68,6 +76,19 @@ class AlignmentLogTest {
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(body);
             }
+        });
+        bifrost.createContext("/final-log/B1/build-log", exchange -> {
+            authorizations.put("bifrost", String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+            byte[] body = "build 1\nbuild 2\n".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        // bifrost knows the build, but it has no final log with that tag
+        bifrost.createContext("/final-log/B3/build-log", exchange -> {
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
         });
         pnc.start();
         bifrost.start();
@@ -97,7 +118,7 @@ class AlignmentLogTest {
     @Test
     void followsPncsRedirectToTheRewrittenBifrostWithTheCredentials() throws Exception {
         List<String> lines = new ArrayList<>();
-        AlignmentLog.forEachLine("B1", lines::add);
+        FinalLog.forEachLine("B1", FinalLog.Type.ALIGNMENT, lines::add);
 
         assertThat(lines).containsExactly("line 1", "line 2");
         assertThat(authorizations.get("/pnc-rest/v2/builds/B1/logs/align")).startsWith("Basic ");
@@ -109,7 +130,7 @@ class AlignmentLogTest {
     void aRedirectToAnotherHostGetsNoCredentials() throws Exception {
         Config.instance().getActiveProfile().getPnc().setBifrostBaseurl("https://other.invalid");
         List<String> lines = new ArrayList<>();
-        AlignmentLog.forEachLine("B1", lines::add);
+        FinalLog.forEachLine("B1", FinalLog.Type.ALIGNMENT, lines::add);
 
         assertThat(lines).containsExactly("line 1", "line 2");
         assertThat(authorizations.get("bifrost")).isEqualTo("null");
@@ -118,8 +139,33 @@ class AlignmentLogTest {
     @Test
     void aBuildWithoutAlignmentLogHasNoLines() throws Exception {
         List<String> lines = new ArrayList<>();
-        AlignmentLog.forEachLine("B2", lines::add);
+        FinalLog.forEachLine("B2", FinalLog.Type.ALIGNMENT, lines::add);
 
         assertThat(lines).isEmpty();
+    }
+
+    @Test
+    void readsTheFinalBuildLogThroughPncsRedirect() throws Exception {
+        List<String> lines = new ArrayList<>();
+        FinalLog.forEachLine("B1", FinalLog.Type.BUILD, lines::add);
+
+        assertThat(lines).containsExactly("build 1", "build 2");
+        assertThat(authorizations.get("/pnc-rest/v2/builds/B1/logs/build")).startsWith("Basic ");
+        assertThat(authorizations.get("bifrost")).startsWith("Basic ");
+    }
+
+    @Test
+    void aBuildWithoutFinalLogHasNoLines() throws Exception {
+        List<String> lines = new ArrayList<>();
+        FinalLog.forEachLine("B3", FinalLog.Type.BUILD, lines::add);
+
+        assertThat(lines).isEmpty();
+    }
+
+    @Test
+    void logUriIsOnThePncHost() {
+        assertThat(FinalLog.logUri("B1", FinalLog.Type.BUILD).getPath()).isEqualTo("/pnc-rest/v2/builds/B1/logs/build");
+        assertThat(FinalLog.logUri("B1", FinalLog.Type.ALIGNMENT).getPath())
+                .isEqualTo("/pnc-rest/v2/builds/B1/logs/align");
     }
 }

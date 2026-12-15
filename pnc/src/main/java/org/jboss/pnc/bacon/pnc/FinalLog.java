@@ -39,23 +39,45 @@ import org.jboss.pnc.client.BuildClient;
 import org.jboss.pnc.client.RemoteResourceException;
 
 /**
- * Reads the alignment log of a build. PNC answers {@code /builds/<id>/logs/align} with a redirect to the log in
- * bifrost; with {@link UrlRewrites} the request and that redirect are made by bacon, so both can be rewritten. The
- * credentials go to PNC and to the profile's bifrost (both possibly rewritten), as with the default path.
+ * Reads the final build or alignment log of a build. PNC answers {@code /builds/<id>/logs/build} and
+ * {@code /builds/<id>/logs/align} with a redirect to the final log in bifrost ({@code /final-log/<id>/<tag>}); with
+ * {@link UrlRewrites} the request and that redirect are made by bacon, so both can be rewritten. The credentials go to
+ * PNC and to the profile's bifrost (both possibly rewritten), as with the default path.
+ * <p>
+ * Unlike bifrost's live log endpoint ({@code /text}), the final logs are readable by accounts with only bifrost's
+ * final logs read role, and they are what PNC itself serves for a finished build.
  */
-final class AlignmentLog {
+final class FinalLog {
 
     /** How long PNC and bifrost may take to start answering; the log itself is then read without limit. */
     static final Duration RESPONSE_TIMEOUT = Duration.ofMinutes(2);
 
-    private AlignmentLog() {
+    enum Type {
+        BUILD("build", "build log"), ALIGNMENT("align", "alignment log");
+
+        /** Last segment of the PNC REST path {@code /builds/<id>/logs/<segment>} */
+        final String pncSegment;
+        final String description;
+
+        Type(String pncSegment, String description) {
+            this.pncSegment = pncSegment;
+            this.description = description;
+        }
+
+        Optional<InputStream> read(BuildClient client, String buildId) throws RemoteResourceException {
+            return this == BUILD ? client.getBuildLogs(buildId) : client.getAlignLogs(buildId);
+        }
+    }
+
+    private FinalLog() {
     }
 
     /**
-     * Passes each line of the alignment log to {@code onLine}. A 404 means the build has no alignment log (e.g. it
-     * did not get to the alignment), which is not an error: nothing is passed, as with the PNC REST client.
+     * Passes each line of the final log of type {@code type} to {@code onLine}. A 404 (unknown build) or 204 (no
+     * final log with that tag, e.g. the build did not get to the alignment) is not an error: nothing is passed, as with
+     * the PNC REST client.
      */
-    static void forEachLine(String buildId, Consumer<String> onLine)
+    static void forEachLine(String buildId, Type type, Consumer<String> onLine)
             throws IOException, InterruptedException, RemoteResourceException {
         UrlRewrites rewrites = UrlRewrites.current();
         // The PNC REST client follows PNC's redirect to bifrost inside its JAX-RS client, with no way to change the
@@ -64,7 +86,7 @@ final class AlignmentLog {
         if (rewrites.isEmpty()) {
             try (BuildClient buildClient = new BuildClient(
                     PncClientHelper.getPncConfiguration(PncClientHelper.credentialsAvailable()))) {
-                Optional<InputStream> log = buildClient.getAlignLogs(buildId);
+                Optional<InputStream> log = type.read(buildClient, buildId);
                 if (log.isPresent()) {
                     readLines(log.get(), onLine);
                 }
@@ -75,32 +97,32 @@ final class AlignmentLog {
         Map<String, String> credentials = PncClientHelper.authorizationHeader()
                 .map(header -> Map.of("Authorization", header))
                 .orElse(Map.of());
-        // PNC redirects to bifrost, which bacon already sends the credentials to for the build log
+        // PNC redirects to bifrost, the profile's bifrost gets the credentials
         String bifrost = Config.instance().getActiveProfile().getPnc().getBifrostBaseurl();
         List<URI> credentialOrigins = bifrost == null || bifrost.isBlank() ? List.of() : List.of(URI.create(bifrost));
         HttpResponse<InputStream> response = SafeHttp.get(
                 SafeHttp.newClient(),
-                alignLogUri(buildId),
+                logUri(buildId, type),
                 Map.of(),
                 credentials,
                 rewrites,
                 credentialOrigins,
                 RESPONSE_TIMEOUT);
         try (InputStream body = response.body()) {
-            if (response.statusCode() == 404) {
+            if (response.statusCode() == 404 || response.statusCode() == 204) {
                 return;
             }
             if (response.statusCode() != 200) {
                 throw new IOException(
-                        "Failed to read the alignment log of build " + buildId + " from " + response.uri()
+                        "Failed to read the " + type.description + " of build " + buildId + " from " + response.uri()
                                 + ": HTTP status " + response.statusCode());
             }
             readLines(body, onLine);
         }
     }
 
-    /** The PNC REST URL of the alignment log, on the host of the profile's PNC URL like the PNC REST client. */
-    static URI alignLogUri(String buildId) {
+    /** The PNC REST URL of the log, on the host of the profile's PNC URL like the PNC REST client. */
+    static URI logUri(String buildId, Type type) {
         URI pnc = URI.create(Config.instance().getActiveProfile().getPnc().getUrl());
         try {
             return new URI(
@@ -108,7 +130,7 @@ final class AlignmentLog {
                     null,
                     pnc.getHost(),
                     pnc.getPort(),
-                    "/pnc-rest/v2/builds/" + buildId + "/logs/align",
+                    "/pnc-rest/v2/builds/" + buildId + "/logs/" + type.pncSegment,
                     null,
                     null);
         } catch (URISyntaxException e) {
