@@ -39,7 +39,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -48,7 +47,6 @@ import org.jboss.pnc.bacon.auth.client.PncClientHelper;
 import org.jboss.pnc.bacon.common.http.SafeHttp;
 import org.jboss.pnc.bacon.common.http.UrlRewrites;
 import org.jboss.pnc.bacon.config.Config;
-import org.jboss.pnc.bacon.pnc.client.BifrostClient;
 import org.jboss.pnc.client.BuildClient;
 import org.jboss.pnc.client.Configuration;
 import org.jboss.pnc.client.SlsaProvenanceV1Client;
@@ -158,8 +156,8 @@ public class BuildOutputDownloader {
         }
         getProvenanceOfBuild(buildId, redacted, workDir.resolve("provenance.json"));
 
-        downloadBuildLog(buildId, logsDir.resolve("build.log"));
-        downloadAlignmentLog(buildId, logsDir.resolve("alignment.log"));
+        downloadFinalLog(buildId, FinalLog.Type.BUILD, logsDir.resolve("build.log"));
+        downloadFinalLog(buildId, FinalLog.Type.ALIGNMENT, logsDir.resolve("alignment.log"));
         sourcesDownloader.downloadSources(build, sourcesDir.resolve("sources.tar.gz"));
 
         // Best effort: not every build has alignment changes committed to the internal repository, so a failure here
@@ -226,30 +224,11 @@ public class BuildOutputDownloader {
         return artifactPath.resolveSibling(artifactPath.getFileName().toString() + "." + algorithm);
     }
 
-    private void downloadBuildLog(String buildId, Path targetFile) {
-        createDirectories(targetFile.getParent());
-        String bifrostBase = Config.instance().getActiveProfile().getPnc().getBifrostBaseurl();
-        URI bifrostUri = URI.create(bifrostBase);
-        BifrostClient logProcessor = new BifrostClient(bifrostUri);
-        try (var writer = Files.newBufferedWriter(targetFile, StandardCharsets.UTF_8)) {
-            Consumer<String> lineWriter = line -> {
-                try {
-                    writer.write(LogSanitizer.maskKnownSecrets(line));
-                    writer.newLine();
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-            };
-            logProcessor.writeLog(buildId, false, lineWriter, BifrostClient.LogType.BUILD);
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to write build log for build " + buildId, e);
-        }
-    }
-
-    private void downloadAlignmentLog(String buildId, Path targetFile) {
+    /** Downloads the final log of {@code type}, from where PNC redirects {@code /builds/<id>/logs/...} to. */
+    private void downloadFinalLog(String buildId, FinalLog.Type type, Path targetFile) {
         createDirectories(targetFile.getParent());
         try (var writer = Files.newBufferedWriter(targetFile, StandardCharsets.UTF_8)) {
-            AlignmentLog.forEachLine(buildId, line -> {
+            FinalLog.forEachLine(buildId, type, line -> {
                 try {
                     writer.write(LogSanitizer.maskKnownSecrets(line));
                     writer.newLine();
@@ -258,9 +237,11 @@ public class BuildOutputDownloader {
                 }
             });
         } catch (UncheckedIOException e) {
-            throw new RuntimeException("Failed to download alignment log for build " + buildId, e.getCause());
+            throw new RuntimeException(
+                    "Failed to download " + type.description + " for build " + buildId,
+                    e.getCause());
         } catch (Exception e) {
-            throw new RuntimeException("Failed to download alignment log for build " + buildId, e);
+            throw new RuntimeException("Failed to download " + type.description + " for build " + buildId, e);
         }
     }
 

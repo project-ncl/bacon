@@ -70,6 +70,7 @@ import picocli.CommandLine.Parameters;
                 BuildCli.GetRevision.class,
                 BuildCli.GetLog.class,
                 BuildCli.GetAlignLog.class,
+                BuildCli.GetFinalLog.class,
                 BuildCli.GetProvenance.class,
                 BuildCli.DownloadSources.class,
                 BuildCli.DownloadBuiltArtifacts.class,
@@ -314,7 +315,21 @@ public class BuildCli {
          */
         @Override
         public Integer call() throws Exception {
-            AlignmentLog.forEachLine(buildId, log::info);
+            FinalLog.forEachLine(buildId, FinalLog.Type.ALIGNMENT, log::info);
+            return 0;
+        }
+    }
+
+    @Command(
+            name = "get-final-log",
+            description = "Get the final build log of a finished build, as PNC serves it (no live log).")
+    public static class GetFinalLog implements Callable<Integer> {
+        @Parameters(description = "Build id.")
+        private String buildId;
+
+        @Override
+        public Integer call() throws Exception {
+            FinalLog.forEachLine(buildId, FinalLog.Type.BUILD, log::info);
             return 0;
         }
     }
