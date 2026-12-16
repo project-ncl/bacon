@@ -45,6 +45,30 @@ servers are configured to accept LDAP requests:
 ldapUsernamePassword: username:password
 ```
 
+To keep the LDAP credentials out of the configuration file, store them in 1Password and use
+`1passwordLdapUsernamePassword` instead. Its value is an `op inject` template with 1Password
+[secret references](https://developer.1password.com/docs/cli/secret-references/) that resolves to
+`username:password`:
+
+```yaml
+1passwordLdapUsernamePassword: "{{ op://Work/PNC LDAP/username }}:{{ op://Work/PNC LDAP/password }}"
+```
+
+- Quote the value: unquoted, YAML reads `{{ ... }}` as a map and bacon fails with
+  `Cannot deserialize value of type java.lang.String from Object value`.
+- The `{{ }}` braces are required; a bare `op://...` is rejected. Literal text may be mixed in, e.g.
+  `"jdoe:{{ op://Work/PNC LDAP/password }}"`.
+- The key name is case-sensitive. A misspelled key is silently ignored, like any unknown key.
+- bacon runs the 1Password CLI (`op inject`, which must be on the `PATH`) the first time it needs the
+  credentials, at most once per run. The secret is read from `op`'s output and kept only in memory: it is
+  never put in an environment variable, a command-line argument, a file or a log.
+- `op` must be signed in through the 1Password desktop app integration (interactive use) or a service
+  account (`OP_SERVICE_ACCOUNT_TOKEN`, for CI). Other sign-in modes are not supported. With several
+  1Password accounts, set `OP_ACCOUNT` to choose one.
+- `1passwordLdapUsernamePassword` takes priority over `ldapUsernamePassword`. If `op` fails, bacon fails;
+  it does not fall back to `ldapUsernamePassword`. After migrating, delete `ldapUsernamePassword`: bacon
+  warns while both are set.
+
 # Internal SCM repositories (GitHub and GitLab)
 
 The git provider is chosen from the repository URL: GitLab when the host contains `gitlab`, GitHub otherwise.
@@ -143,7 +167,7 @@ bacon pnc build download-build-outputs <id> \
   logs and, when rules are configured, the alignment log (both the request to
   PNC, so a rule matching the PNC host changes where it is asked, and PNC's
   redirect to bifrost). The PNC REST client itself uses the profile's PNC URL.
-- Credentials (`ldapUsernamePassword`, `githubToken`, `gitlabToken`) are sent only to the origin of the
+- Credentials (`ldapUsernamePassword`, `1passwordLdapUsernamePassword`, `githubToken`, `gitlabToken`) are sent only to the origin of the
   first, rewritten URL, and for the alignment log to the profile's
   `bifrostBaseurl` (rewritten too), never to another host a redirect points to.
 - A redirect from `https` to `http` sent by a server is not followed; a rule

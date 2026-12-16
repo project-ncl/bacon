@@ -43,6 +43,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.jboss.pnc.bacon.auth.LdapClient;
+import org.jboss.pnc.bacon.auth.LdapCredentials;
 import org.jboss.pnc.bacon.auth.client.PncClientHelper;
 import org.jboss.pnc.bacon.common.http.SafeHttp;
 import org.jboss.pnc.bacon.common.http.UrlRewrites;
@@ -252,7 +253,7 @@ public class BuildOutputDownloader {
     private void downloadUri(URI uri, Path target) {
         try {
             Map<String, String> credentials = LdapClient
-                    .basicAuthHeaderValue(Config.instance().getActiveProfile().getLdapUsernamePassword())
+                    .basicAuthHeaderValue(LdapCredentials.usernamePassword(Config.instance().getActiveProfile()))
                     .map(header -> Map.of("Authorization", header))
                     .orElse(Map.of());
             HttpResponse<InputStream> response = SafeHttp
