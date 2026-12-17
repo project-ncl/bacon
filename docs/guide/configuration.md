@@ -69,6 +69,56 @@ To keep the LDAP credentials out of the configuration file, store them in 1Passw
   it does not fall back to `ldapUsernamePassword`. After migrating, delete `ldapUsernamePassword`: bacon
   warns while both are set.
 
+## Setting up the 1Password CLI
+
+### Install `op`
+
+The 1Password CLI is a separate program from the 1Password desktop app. See
+[Get started with 1Password CLI](https://developer.1password.com/docs/cli/get-started/) for all platforms;
+in short:
+
+| Platform | Command |
+|---|---|
+| Fedora / RHEL | `sudo dnf install 1password-cli` (after adding the 1Password repository) |
+| Debian / Ubuntu | `sudo apt install 1password-cli` (after adding the 1Password repository) |
+| macOS | `brew install 1password-cli` |
+| Windows | `winget install AgileBits.1Password.CLI` |
+
+Check it is on the `PATH` with `op --version`.
+
+### Sign in
+
+- **Workstation: desktop app integration.** In the 1Password app, enable *Settings → Developer → Integrate
+  with 1Password CLI*. The first time bacon needs the credentials, the app asks for approval; bacon waits up
+  to 10 minutes for it. Before the first approval, `op whoami` may report `account is not signed in`: that is
+  expected, use `op vault list` to trigger the approval and test the setup.
+- **CI and containers: service account.** Create a
+  [service account](https://developer.1password.com/docs/service-accounts/) with read access to the vault
+  holding the item, and set its token as `OP_SERVICE_ACCOUNT_TOKEN` in the environment of bacon (for example
+  as a masked CI/CD variable). bacon does not read this variable itself; `op` inherits it from bacon. When it
+  is set, `op` uses the service account instead of the desktop app. Service accounts cannot read personal
+  vaults (`Private`, `Employee`): keep the item in a shared vault.
+
+### Store and test the credentials
+
+Create a *Login* item with the username and password PNC accepts for LDAP. A reference has the form
+`op://<vault>/<item>/<field>`; vault and item names may contain spaces. Check that the template resolves
+before using it in bacon:
+
+```bash
+op inject <<< '{{ op://Work/PNC LDAP/username }}:{{ op://Work/PNC LDAP/password }}'
+```
+
+### Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| `the 1Password CLI (op) was not found on the PATH` | `op` is not installed, or not on the `PATH` of the process running bacon |
+| No output for a long time | bacon is waiting for the approval in the 1Password app (look for a hidden window). If no `op` process is running, the wait is unrelated to 1Password, e.g. the PNC host name does not resolve |
+| `op inject failed with exit code ...` | see the `op` error printed just above it: not signed in, wrong vault, item or field name, or no access to the vault |
+| `1passwordLdapUsernamePassword did not resolve to username:password` | a field is empty or spans several lines, or the template has no `:` between username and password |
+| `HTTP 401 Unauthorized` | `op` worked but PNC rejected the credentials: the item holds another account (for example a personal login instead of the account PNC expects) or an outdated password |
+
 # Internal SCM repositories (GitHub and GitLab)
 
 The git provider is chosen from the repository URL: GitLab when the host contains `gitlab`, GitHub otherwise.
