@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.jboss.pnc.bacon.auth.KeycloakClientImpl;
+import org.jboss.pnc.bacon.auth.LdapCredentials;
 import org.jboss.pnc.bacon.auth.model.Credential;
 import org.jboss.pnc.bacon.auth.spi.KeycloakClient;
 import org.jboss.pnc.bacon.common.TokenAuthenticator;
@@ -73,7 +74,7 @@ public class PncClientHelper {
 
     public static boolean credentialsAvailable() {
         ConfigProfile profile = Config.instance().getActiveProfile();
-        return profile.getLdapUsernamePassword() != null || profile.getKeycloak() != null;
+        return LdapCredentials.configured(profile) || profile.getKeycloak() != null;
     }
 
     public static TokenAuthenticator authenticationFilter() {
@@ -89,16 +90,16 @@ public class PncClientHelper {
     }
 
     private static String authScheme() {
-        return Config.instance().getActiveProfile().getLdapUsernamePassword() != null ? "Basic" : "Bearer";
+        return LdapCredentials.configured(Config.instance().getActiveProfile()) ? "Basic" : "Bearer";
     }
 
     private static Supplier<String> credentialsSupplier() {
-        String ldapUsernamePassword = Config.instance().getActiveProfile().getLdapUsernamePassword();
+        ConfigProfile profile = Config.instance().getActiveProfile();
 
-        if (ldapUsernamePassword != null) {
-            String encoded = Base64.getEncoder()
-                    .encodeToString(ldapUsernamePassword.getBytes(StandardCharsets.UTF_8));
-            return () -> encoded;
+        if (LdapCredentials.configured(profile)) {
+            // resolved when used, not when the supplier is created: 1passwordLdapUsernamePassword runs op
+            return () -> Base64.getEncoder()
+                    .encodeToString(LdapCredentials.usernamePassword(profile).getBytes(StandardCharsets.UTF_8));
         }
 
         return getPncConfiguration().getBearerTokenSupplier();
@@ -107,13 +108,15 @@ public class PncClientHelper {
     public static Configuration setup(boolean authenticationNeeded) {
         Config config = Config.instance();
 
-        String ldapUsernamePassword = config.getActiveProfile().getLdapUsernamePassword();
-        KeycloakConfig keycloakConfig = config.getActiveProfile().getKeycloak();
+        ConfigProfile profile = config.getActiveProfile();
+        boolean ldapConfigured = LdapCredentials.configured(profile);
+        KeycloakConfig keycloakConfig = profile.getKeycloak();
 
         if (authenticationNeeded) {
-            if (ldapUsernamePassword == null && keycloakConfig == null) {
+            if (!ldapConfigured && keycloakConfig == null) {
                 throw new FatalException(
-                        "ldapUsernamePassword or Keycloak section is needed in the configuration file!");
+                        "1passwordLdapUsernamePassword, ldapUsernamePassword or Keycloak section is needed in the"
+                                + " configuration file!");
             }
 
             if (keycloakConfig != null) {
@@ -160,9 +163,8 @@ public class PncClientHelper {
             }
 
             if (authenticationNeeded) {
-                if (ldapUsernamePassword != null) {
-                    String[] userPwdSplit = ldapUsernamePassword.split(":");
-                    builder = builder.basicAuth(new Configuration.BasicAuth(userPwdSplit[0], userPwdSplit[1]));
+                if (ldapConfigured) {
+                    builder = builder.basicAuth(basicAuth(LdapCredentials.usernamePassword(profile)));
                 } else {
                     if (pncClientTokenHolder == null) {
                         pncClientTokenHolder = new PncClientTokenHolder(() -> getCredential(keycloakConfig));
@@ -179,6 +181,17 @@ public class PncClientHelper {
         } catch (URISyntaxException e) {
             throw new FatalException("URI syntax issue", e);
         }
+    }
+
+    /**
+     * Split {@code username:password} at the first {@code :}, so that a password containing {@code :} is kept whole.
+     *
+     * @param usernamePassword the {@code username:password} value
+     * @return the basic auth credentials
+     */
+    static Configuration.BasicAuth basicAuth(String usernamePassword) {
+        String[] userPwdSplit = usernamePassword.split(":", 2);
+        return new Configuration.BasicAuth(userPwdSplit[0], userPwdSplit[1]);
     }
 
     /**

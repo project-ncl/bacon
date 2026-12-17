@@ -222,7 +222,8 @@ final class OrchScmContent {
                 message.append(
                         authenticated ? ". PNC rejected the credentials of the Bacon profile."
                                 : ". PNC needs a login to serve sources and diffs: configure keycloak or"
-                                        + " ldapUsernamePassword in the Bacon profile.");
+                                        + " ldapUsernamePassword (or 1passwordLdapUsernamePassword) in the Bacon"
+                                        + " profile.");
                 break;
             case 403:
                 message.append(

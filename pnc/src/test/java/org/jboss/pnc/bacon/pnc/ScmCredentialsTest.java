@@ -44,7 +44,9 @@ class ScmCredentialsTest {
         profile.setGithubToken("github-secret");
         profile.setGitlabToken("gitlab-secret");
         profile.setLdapUsernamePassword("user:ldap-secret");
+        profile.setOnePasswordLdapUsernamePassword("{{ op://Work/onepassword-secret/password }}");
 
-        assertThat(profile.toString()).doesNotContain("github-secret", "gitlab-secret", "ldap-secret");
+        assertThat(profile.toString())
+                .doesNotContain("github-secret", "gitlab-secret", "ldap-secret", "onepassword-secret");
     }
 }

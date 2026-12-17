@@ -19,6 +19,8 @@ package org.jboss.pnc.bacon.config;
 
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import lombok.Data;
 import lombok.ToString;
 
@@ -33,6 +35,10 @@ public class ConfigProfile {
     private KeycloakConfig keycloak;
     @ToString.Exclude
     private String ldapUsernamePassword;
+    /** op inject template resolving to username:password; takes priority over ldapUsernamePassword. */
+    @JsonProperty("1passwordLdapUsernamePassword")
+    @ToString.Exclude
+    private String onePasswordLdapUsernamePassword;
     private AutobuildConfig autobuild;
     @ToString.Exclude
     private String githubToken;

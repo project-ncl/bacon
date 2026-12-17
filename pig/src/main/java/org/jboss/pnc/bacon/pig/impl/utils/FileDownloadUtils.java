@@ -34,6 +34,7 @@ import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.jboss.pnc.bacon.auth.LdapClient;
+import org.jboss.pnc.bacon.auth.LdapCredentials;
 import org.jboss.pnc.bacon.common.http.SafeApacheHttp;
 import org.jboss.pnc.bacon.common.http.UrlRewrites;
 import org.jboss.pnc.bacon.config.Config;
@@ -145,7 +146,7 @@ public class FileDownloadUtils {
     private static void downloadWithClient(CloseableHttpClient httpClient, URI downloadUrl, File targetPath)
             throws NotFoundException, HttpException, IOException {
         HttpGet request = new HttpGet(UrlRewrites.current().apply(downloadUrl));
-        LdapClient.basicAuthHeaderValue(Config.instance().getActiveProfile().getLdapUsernamePassword())
+        LdapClient.basicAuthHeaderValue(LdapCredentials.usernamePassword(Config.instance().getActiveProfile()))
                 .ifPresent(header -> request.setHeader("Authorization", header));
         try (CloseableHttpResponse response = httpClient.execute(request, SafeApacheHttp.context(downloadUrl))) {
             int statusCode = response.getStatusLine().getStatusCode();
