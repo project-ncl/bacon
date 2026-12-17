@@ -58,7 +58,7 @@ GitLab) or through PNC, chosen with `scmSource` in the active profile (the same 
   scmSource: orch
 ```
 
-Through PNC, the profile's PNC login is needed (`keycloak` or `ldapUsernamePassword`): PNC passes it on to Reqour,
+Through PNC, the profile's PNC login is needed (`keycloak`, `ldapUsernamePassword` or `1passwordLdapUsernamePassword`): PNC passes it on to Reqour,
 which checks it again, so the account needs a role that may read builds in both. When PNC answers that it is busy, or
 that the git provider is rate-limiting it, the request is retried once if PNC asks to wait at most a minute; otherwise
 the error says how long to wait.
